@@ -50,7 +50,7 @@ pub const LOCKOUT_WINDOW_SECS: i64 = 300;
 const DUMMY_PLAINTEXT: &[u8] = b"wyrtloom-unknown-user-uniform-timing-placeholder";
 
 /// On-disk shape of a stored user. Kept private; callers see [`User`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct StoredUser {
     username: String,
     /// argon2id PHC string. Never plaintext.
@@ -64,6 +64,23 @@ struct StoredUser {
     /// If set, the account is locked until this instant (UTC).
     #[serde(default)]
     locked_until: Option<Timestamp>,
+}
+
+/// Hand-written `Debug` that prints the non-secret fields but never the argon2
+/// PHC string. A stray `{:?}` on a [`StoredUser`] must not leak the password hash
+/// into logs, so `password_hash` is rendered as `"<redacted>"`.
+impl std::fmt::Debug for StoredUser {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoredUser")
+            .field("username", &self.username)
+            .field("password_hash", &"<redacted>")
+            .field("roles", &self.roles)
+            .field("active", &self.active)
+            .field("created_at", &self.created_at)
+            .field("failed_attempts", &self.failed_attempts)
+            .field("locked_until", &self.locked_until)
+            .finish()
+    }
 }
 
 impl StoredUser {
@@ -343,6 +360,27 @@ mod tests {
         );
         // And it must never accidentally validate a real password.
         assert!(!s.verify_password("a-real-password", &s.dummy_hash));
+    }
+
+    #[test]
+    fn debug_redacts_password_hash() {
+        // A stray `{:?}` on a StoredUser must not leak the argon2 PHC string.
+        let s = store();
+        let hash = s.hash_password("super-secret").unwrap();
+        let stored = StoredUser {
+            username: "carol".to_string(),
+            password_hash: hash.clone(),
+            roles: vec![Role::Operator],
+            active: true,
+            created_at: Timestamp::now(),
+            failed_attempts: 0,
+            locked_until: None,
+        };
+        let dbg = format!("{stored:?}");
+        assert!(!dbg.contains(&hash), "debug output leaked the password hash");
+        assert!(dbg.contains("<redacted>"), "hash field should be redacted");
+        // Non-secret fields should still be present.
+        assert!(dbg.contains("carol"));
     }
 
     #[test]
