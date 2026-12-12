@@ -202,6 +202,17 @@ impl UserStore {
         })?;
         Ok(true)
     }
+
+    /// Replace a user's password and lift any lockout. For operators with access to
+    /// the store; it does not ask for the old password. Sessions already issued stay
+    /// valid until they expire.
+    pub fn set_password(&self, username: &str, password: &str) -> Result<(), AuthError> {
+        let mut stored = self.lookup(username)?.ok_or(AuthError::NotFound)?;
+        stored.password_hash = self.hash_password(password)?;
+        stored.failed_attempts = 0;
+        stored.locked_until = None;
+        self.save(&stored)
+    }
 }
 
 impl UserDirectory for UserStore {
@@ -360,6 +371,21 @@ mod tests {
         );
         // And it must never accidentally validate a real password.
         assert!(!s.verify_password("a-real-password", &s.dummy_hash));
+    }
+
+    #[test]
+    fn set_password_replaces_the_old_one_and_lifts_a_lockout() {
+        let s = store();
+        s.create(new_user("dana", "first-password", vec![Role::Operator])).unwrap();
+        for _ in 0..LOCKOUT_THRESHOLD {
+            assert!(s.authenticate("dana", "wrong").is_err());
+        }
+        assert!(s.authenticate("dana", "first-password").is_err(), "locked");
+        s.set_password("dana", "second-password").unwrap();
+        assert!(s.authenticate("dana", "first-password").is_err());
+        assert_eq!(s.authenticate("dana", "second-password").unwrap().roles, vec![Role::Operator]);
+        assert!(matches!(s.set_password("nobody", "x"), Err(AuthError::NotFound)));
+        assert!(s.lookup("nobody").unwrap().is_none());
     }
 
     #[test]

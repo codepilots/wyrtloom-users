@@ -4,6 +4,12 @@ All notable changes to `wyrtloom-users` are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `UserStore::set_password`: replace a user's password and lift a lockout.
+
 ## [0.1.0] - 2026-06-14
 
 ### Added
